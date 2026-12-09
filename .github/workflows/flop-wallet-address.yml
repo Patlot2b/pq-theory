@@ -1,0 +1,47 @@
+name: FLOP Testnet wallet address
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  derive-address:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Derive public SS58 address
+        env:
+          FLOP_PRIVATE_KEY: ${{ secrets.FLOP_PRIVATE_KEY }}
+        run: |
+          set +x
+          if [ -z "$FLOP_PRIVATE_KEY" ]; then
+            echo "::error::FLOP_PRIVATE_KEY secret is missing."
+            exit 1
+          fi
+          npm install --no-save --no-package-lock @polkadot/keyring @polkadot/util-crypto
+          node <<'NODE'
+          const { Keyring } = require('@polkadot/keyring');
+          const { cryptoWaitReady } = require('@polkadot/util-crypto');
+
+          (async () => {
+            const raw = process.env.FLOP_PRIVATE_KEY.trim();
+            if (!/^0x[0-9a-fA-F]{64}$/.test(raw)) {
+              throw new Error('Expected a 0x-prefixed 32-byte hex seed. No key material was printed.');
+            }
+            await cryptoWaitReady();
+            const seed = Uint8Array.from(Buffer.from(raw.slice(2), 'hex'));
+            const keyring = new Keyring({ type: 'sr25519', ss58Format: 42 });
+            const pair = keyring.addFromSeed(seed);
+            console.log('FLOP Testnet wallet address (SS58 prefix 42):');
+            console.log(pair.address);
+          })().catch((err) => {
+            console.error('Address derivation failed:', err.message);
+            process.exit(1);
+          });
+          NODE
